@@ -1,0 +1,12 @@
+session.configVersion:	13
+session.menuFile:	/root/.fluxbox/menu
+session.keyFile:	/usr/share/fluxbox/keys
+session.appsFile:	/usr/share/fluxbox/apps
+session.styleFile:	/usr/share/fluxbox/styles/bora_black
+session.screen0.workspaces:	2
+session.screen0.toolbar.visible:	true
+session.screen0.toolbar.placement:	BottomCenter
+session.screen0.toolbar.widthPercent:	100
+session.screen0.toolbar.height:	28
+session.screen0.toolbar.onhead:	1
+session.screen0.toolbar.tools:	workspacename, prevworkspace, nextworkspace, iconbar, systemtray, clock

@@ -1,0 +1,55 @@
+#!/bin/sh
+#
+# Initialize AW869C / AIC8800 Bluetooth HCI (UART1 + aic8800_btlpm + BlueZ)
+# Runs asynchronously so boot never blocks if radio init takes a few seconds.
+#
+
+start() {
+    if [ ! -x /etc/bluetooth/bt_init.sh ]; then
+        echo "[BT] /etc/bluetooth/bt_init.sh not found, skipping"
+        return 0
+    fi
+    (
+        # Wait up to 8s for aic8800_btlpm proc node created by S90wifi_start
+        i=0
+        while [ ! -e /proc/bluetooth/sleep/btwrite ] && [ $i -lt 16 ]; do
+            usleep 500000
+            i=$((i + 1))
+        done
+        if [ -e /proc/bluetooth/sleep/btwrite ]; then
+            echo "[BT] Starting Bluetooth (ttyAS1 / aic)..."
+            /etc/bluetooth/bt_init.sh start >/tmp/bt_init.log 2>&1
+            if [ -d /sys/class/bluetooth/hci0 ]; then
+                hciconfig hci0 up >/dev/null 2>&1 || true
+                echo "[BT] Bluetooth hci0 is up"
+            else
+                echo "[BT] Warning: hci0 did not appear (see /tmp/bt_init.log)"
+            fi
+        else
+            echo "[BT] Warning: /proc/bluetooth/sleep/btwrite missing"
+        fi
+    ) &
+}
+
+stop() {
+    [ -x /etc/bluetooth/bt_init.sh ] && /etc/bluetooth/bt_init.sh stop
+}
+
+case "$1" in
+    start)
+        start
+        ;;
+    stop)
+        stop
+        ;;
+    restart|reload)
+        stop
+        sleep 1
+        start
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart}"
+        exit 1
+        ;;
+esac
+exit 0

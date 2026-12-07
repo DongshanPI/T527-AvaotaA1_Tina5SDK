@@ -1,0 +1,77 @@
+#!/bin/sh
+#
+# Load LT6911C MIPI-CSI HDMI-IN driver only when the module is physically present
+# on FPC2 (twi3 / 0x2b, reset PK22 = gpiochip0 line 342), avoiding endless I2C NACK
+# console spam when no camera/HDMI-IN module is attached.
+# Use "/etc/init.d/S91camera force" to load unconditionally.
+#
+
+MODULE_PATH="/lib/modules/$(uname -r)"
+FORCE=0
+[ "$1" = "force" ] && FORCE=1
+
+load_camera() {
+	# Keep VI power domain active so FPC2 Port K pins (PK10/11/21/22) stay powered.
+	if [ -w /sys/bus/platform/devices/0.pd-vi-test/power/control ]; then
+		echo on > /sys/bus/platform/devices/0.pd-vi-test/power/control
+	fi
+
+	if [ "$FORCE" != "1" ]; then
+		# Resolve exact i2c bus for 2502c00.twi3
+		TWI3_BUS=""
+		for d in /sys/bus/i2c/devices/i2c-*; do
+			case "$(readlink -f "$d" 2>/dev/null)" in
+				*2502c00.twi3*) TWI3_BUS="${d##*i2c-}"; break ;;
+			esac
+		done
+
+		if [ -n "$TWI3_BUS" ] && [ -x /usr/sbin/i2cget ]; then
+			# Release LT6911C reset on PK22 (SUNXI_PK_BASE 320 + 22 = 342)
+			if [ -x /usr/bin/gpioset ]; then
+				/usr/bin/gpioset -m time -u 2000 0 342=0 2>/dev/null || true
+				/usr/bin/gpioset -m time -u 80000 0 342=1 2>/dev/null || true
+			fi
+			# Suppress transient I2C NACK error on console during single presence probe
+			OLD_LL="$(awk '{print $1}' /proc/sys/kernel/printk 2>/dev/null)"
+			dmesg -n 1 2>/dev/null || true
+			/usr/sbin/i2cget -y "$TWI3_BUS" 0x2b 0x00 >/dev/null 2>&1
+			PROBE_RC=$?
+			[ -n "$OLD_LL" ] && dmesg -n "$OLD_LL" 2>/dev/null || true
+
+			if [ "$PROBE_RC" != "0" ]; then
+				echo "[Camera] No LT6911C module on i2c-${TWI3_BUS} (0x2b); skipping camera driver (run '$0 force' to override)"
+				return 0
+			fi
+			echo "[Camera] LT6911C detected on i2c-${TWI3_BUS} (0x2b)"
+		fi
+	fi
+
+	echo "[Camera] Loading VIN helpers..."
+	modprobe vin_io || return 1
+
+	if [ ! -d /sys/module/lt6911c_mipi ]; then
+		echo "[Camera] Loading HDMI receiver (24 MHz, FPC PK22 reset)..."
+		insmod "$MODULE_PATH/lt6911c_mipi.ko" reset_tied_high=0 refclk_hz=24000000 || return 1
+	fi
+
+	echo "[Camera] Loading VIN V4L2..."
+	modprobe vin_v4l2 || return 1
+	echo "[Camera] Camera module initialization completed"
+}
+
+case "$1" in
+	start|force|"") load_camera ;;
+	stop)
+		rmmod vin_v4l2 lt6911c_mipi vin_io 2>/dev/null || true
+		;;
+	restart|reload)
+		"$0" stop
+		sleep 1
+		"$0" start
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart|force}"
+		exit 1
+		;;
+esac
+exit 0

@@ -1,0 +1,98 @@
+#!/bin/sh
+#
+# Start adbd on USB0 (Type-C) in Device mode and ensure ConfigFS UDC is bound.
+#
+
+adb_serialnumber=/etc/.adb_sn
+udc_config=/sys/kernel/config/usb_gadget/g1/UDC
+otg_role_file="/sys/devices/platform/soc@3000000/10.usbc0/otg_role"
+usb_device_file="/sys/devices/platform/soc@3000000/10.usbc0/usb_device"
+
+bind_udc_bg() {
+	i=0
+	while [ $i -lt 30 ]; do
+		if [ -e /dev/usb-ffs/adb/ep1 ] && [ -f "$udc_config" ]; then
+			cur="$(cat "$udc_config" 2>/dev/null)"
+			if [ -z "$cur" ]; then
+				udc="$(ls /sys/class/udc 2>/dev/null | head -n 1)"
+				if [ -n "$udc" ]; then
+					echo "$udc" > "$udc_config" 2>/dev/null || true
+				fi
+			fi
+			[ -n "$(cat "$udc_config" 2>/dev/null)" ] && break
+		fi
+		usleep 300000 2>/dev/null || sleep 1
+		i=$((i + 1))
+	done
+}
+
+start_adb() {
+	serialnumber="$1"
+	[ -z "$serialnumber" ] && serialnumber="0402101560"
+
+	printf "Starting adb: "
+	mkdir -p /system/bin /dev/pts /dev/usb-ffs/adb
+	[ ! -e /system/bin/sh ] && ln -s /bin/sh /system/bin/sh
+	mountpoint -q /dev/pts 2>/dev/null || mount -t devpts none /dev/pts 2>/dev/null || true
+
+	mountpoint -q /sys/kernel/config 2>/dev/null || mount -t configfs none /sys/kernel/config 2>/dev/null || true
+	mkdir -p /sys/kernel/config/usb_gadget/g1
+	echo "0x18d1" > /sys/kernel/config/usb_gadget/g1/idVendor
+	echo "0x4ee7" > /sys/kernel/config/usb_gadget/g1/idProduct
+	mkdir -p /sys/kernel/config/usb_gadget/g1/strings/0x409
+	echo "$serialnumber" > /sys/kernel/config/usb_gadget/g1/strings/0x409/serialnumber
+	echo "100ask" > /sys/kernel/config/usb_gadget/g1/strings/0x409/manufacturer
+	echo "T527-AvaotaA1 ADB" > /sys/kernel/config/usb_gadget/g1/strings/0x409/product
+	mkdir -p /sys/kernel/config/usb_gadget/g1/functions/ffs.adb
+	mkdir -p /sys/kernel/config/usb_gadget/g1/configs/c.1/strings/0x409
+	echo "ADB" > /sys/kernel/config/usb_gadget/g1/configs/c.1/strings/0x409/configuration
+	echo 0xc0 > /sys/kernel/config/usb_gadget/g1/configs/c.1/bmAttributes
+	echo 500 > /sys/kernel/config/usb_gadget/g1/configs/c.1/MaxPower
+	[ ! -e /sys/kernel/config/usb_gadget/g1/configs/c.1/ffs.adb ] && \
+		ln -s /sys/kernel/config/usb_gadget/g1/functions/ffs.adb /sys/kernel/config/usb_gadget/g1/configs/c.1/ffs.adb 2>/dev/null || true
+
+	if [ -z "$(ls -A /dev/usb-ffs/adb 2>/dev/null)" ]; then
+		mount -o uid=2000,gid=2000 -t functionfs adb /dev/usb-ffs/adb/ 2>/dev/null || true
+	fi
+
+	killall adbd 2>/dev/null || true
+	adbd >/dev/null 2>&1 &
+	if [ $? -eq 0 ]; then
+		bind_udc_bg >/dev/null 2>&1 &
+		echo "OK"
+	else
+		echo "FAIL"
+	fi
+}
+
+case "$1" in
+	start|"")
+		otg_role=""
+		[ -f "$otg_role_file" ] && otg_role="$(cat "$otg_role_file" 2>/dev/null)"
+		if [ -f "$usb_device_file" ] && [ "$otg_role" != "usb_device" ]; then
+			cat "$usb_device_file" >/dev/null 2>&1 || true
+		fi
+		serialnumber=""
+		[ -f "$adb_serialnumber" ] && serialnumber="$(cat "$adb_serialnumber" 2>/dev/null)"
+		if [ -z "$serialnumber" ]; then
+			serialnumber="$(cat /proc/cmdline | tr ' ' '\n' | grep '^snum=' | awk -F '=' '{print $2}')"
+		fi
+		start_adb "$serialnumber"
+		;;
+	stop)
+		printf "Stopping adbd: "
+		[ -f "$udc_config" ] && echo "" > "$udc_config" 2>/dev/null || true
+		killall adbd 2>/dev/null || true
+		echo "OK"
+		;;
+	restart|reload)
+		"$0" stop
+		sleep 1
+		"$0" start
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart}"
+		exit 1
+		;;
+esac
+exit 0

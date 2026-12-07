@@ -32,7 +32,8 @@
 		regulator-min-microvolt = <5000000>;
 		regulator-max-microvolt = <5000000>;
 		regulator-enable-ramp-delay = <1000>;
-		gpio = <&pio PB 12 GPIO_ACTIVE_HIGH>;
+		/* Avaota Pi A USB0-DRVVBUS is PI12; PB12 is CTP-INT. */
+		gpio = <&pio PI 12 GPIO_ACTIVE_HIGH>;
 		enable-active-high;
 	};
 
@@ -211,6 +212,17 @@
 		status = "okay";
 	};
 
+	/* Avaota-A1 v1.7 onboard CAN0 (CN3 + U11 TJA1051T on PI15 TX / PI16 RX) */
+	awlink0: awlink@0x0 {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		compatible = "allwinner,t527-awlink";
+		device_type = "awlink0";
+		awlink-pin = <1>;
+		id = <0>;
+		status = "okay";
+	};
+
 	edp_panel_backlight: edp_backlight {
 		compatible = "pwm-backlight";
 		status = "disabled";
@@ -255,7 +267,8 @@
 
 	edp_panel: edp_panel {
 		compatible = "edp-general-panel";
-		status = "okay";
+		/* Disabled on Avaota-A1: front U15 is hot-pluggable DisplayPort (drm-dp), not fixed eDP panel */
+		status = "disabled";
 		power0-supply = <&reg_dcdc4>;
 
 		backlight = <&edp_panel_backlight>;
@@ -285,19 +298,7 @@
 			doubleclk;
 			*/
 		};
-		ports {
-			#address-cells = <1>;
-			#size-cells = <0>;
-			panel_in: port@0 {
-				#address-cells = <1>;
-				#size-cells = <0>;
-				reg = <0>;
-				edp_panel_in: endpoint@0 {
-					reg = <0>;
-					remote-endpoint = <&edp_panel_out>;
-				};
-			};
-		};
+		/* ports removed: U15 uses drm-dp dynamic EDID */
 	};
 
 	lvds_panel0_backlight: backlight0 {
@@ -498,8 +499,17 @@
 	status = "okay";
 };
 
+/*
+ * Video PLL isolation for simultaneous multi-display:
+ *   PLL_VIDEO0_4X -> MIPI DSI (&dlcd0 CLK_VO0_TCONLCD0 + &dsi0combophy CLK_COMBPHY0)
+ *   PLL_VIDEO1_4X -> DisplayPort (&tv1 CLK_TCONTV1 + &drm_edp CLK_EDP)
+ *   PLL_VIDEO2_4X -> HDMI 2.0 (&tv0 CLK_TCONTV)
+ *   PLL_VIDEO3_4X -> Display Engine (&de0 CLK_DE)
+ */
 &dlcd0 {
 	status = "okay";
+	assigned-clocks = <&ccu CLK_VO0_TCONLCD0>;
+	assigned-clock-parents = <&ccu CLK_PLL_VIDEO0_4X>;
 	panel = <&lvds_panel0>;
 	ports {
 		tcon0_out: port@1 {
@@ -527,6 +537,8 @@
 
 &dsi0combophy {
 	status = "okay";
+	assigned-clocks = <&ccu CLK_COMBPHY0>;
+	assigned-clock-parents = <&ccu CLK_PLL_VIDEO0_4X>;
 };
 
 &dsi1combophy {
@@ -534,8 +546,24 @@
 };
 
 
+/* Enable TCON2 for front HDMI 2.0 (USB1) with dedicated PLL_VIDEO2_4X */
+&tv0 {
+	status = "okay";
+	assigned-clocks = <&ccu CLK_TCONTV>;
+	assigned-clock-parents = <&ccu CLK_PLL_VIDEO2_4X>;
+};
+
+/* Enable TCON3 for front DisplayPort (U15) with dedicated PLL_VIDEO1_4X (matching &drm_edp) */
+&tv1 {
+	status = "okay";
+	assigned-clocks = <&ccu CLK_TCONTV1>;
+	assigned-clock-parents = <&ccu CLK_PLL_VIDEO1_4X>;
+};
+
+/* Front DisplayPort (U15): hot-pluggable DP mode with dynamic EDID */
 &drm_edp {
-	status = "disabled";
+	compatible = "allwinner,drm-dp";
+	status = "okay";
 
 	edp_ssc_en = <0>;
 	edp_ssc_mode = <0>;
@@ -543,6 +571,8 @@
 	edp_colordepth = <8>; /* 6/8/10/12/16 */
 	edp_color_fmt = <0>; /* 0:RGB  1: YUV444  2: YUV422 */
 
+	lane0_sw = <0>;
+	lane0_pre = <0>;
 	lane1_sw = <0>;
 	lane1_pre = <0>;
 	lane2_sw = <0>;
@@ -553,19 +583,10 @@
 
 	sink_capacity_prefer = <1>;
 	edid_timings_prefer = <1>;
-	timings_fixed = <1>;
+	timings_fixed = <0>;
 
 	vcc-edp-supply = <&reg_bldo3>;
 	vdd-edp-supply = <&reg_dcdc2>;
-	panel = <&edp_panel>;
-	ports {
-		edp_out: port@1 {
-			edp_panel_out: endpoint@0 {
-				reg = <0>;
-				remote-endpoint = <&edp_panel_in>;
-			};
-		};
-	};
 };
 
 &r_pio {
@@ -601,15 +622,16 @@
 		function = "gpio_in";
 	};
 
+	/* 40-Pin H1 Pin 28/29 (STWI1-SCK/SDA = PM2/PM3); PL8/PL9 are used by onboard TFT1 */
 	s_twi1_pins_default: s_twi1@0 {
-		pins = "PL8", "PL9";
+		pins = "PM2", "PM3";
 		function = "s_twi1";
 		drive-strength = <10>;
 		bias-pull-up;
 	};
 
 	s_twi1_pins_sleep: s_twi1@1 {
-		pins = "PL8", "PL9";
+		pins = "PM2", "PM3";
 		function = "gpio_in";
 	};
 
@@ -622,6 +644,19 @@
 
 	s_twi2_pins_sleep: s_twi2@1 {
 		pins = "PL12", "PL13";
+		function = "gpio_in";
+	};
+
+	/* Onboard TFT: PL10 CS, PL11 SCLK, PL12 MOSI; PL13 is DC. */
+	s_spi0_pins_default: s_spi0@0 {
+		pins = "PL10", "PL11", "PL12";
+		function = "s_spi0";
+		drive-strength = <10>;
+		bias-pull-up;
+	};
+
+	s_spi0_pins_sleep: s_spi0@1 {
+		pins = "PL10", "PL11", "PL12";
 		function = "gpio_in";
 	};
 
@@ -641,10 +676,11 @@
 	vcc-pf-supply = <&reg_pio1_8>;
 	vcc-pfo-supply = <&reg_pio3_3>;
 	vcc-pd-supply = <&reg_dcdc4>;
-	vcc-pe-supply = <&reg_pio1_8>;
+	/* Avaota-A1 v1.7 40-Pin H1 PE0..PE15 bank VCC-PE is 3.3V (DCDC4) */
+	vcc-pe-supply = <&reg_dcdc4>;
 	vcc-pi-supply = <&reg_dcdc4>;
 	vcc-pj-supply = <&reg_dcdc4>;
-	vcc-pk-supply = <&reg_dcdc4>;
+	vcc-pk-supply = <&reg_bldo3>;
 	uart0_pins_a: uart0_pins@0 {
 		pins = "", "";
 		function = "uart0";
@@ -686,12 +722,12 @@
 	};
 
 	uart5_pins_a: uart5_pins@0 {
-		pins = "PE11", "PE12";
+		pins = "PE13", "PE14";
 		function = "uart5";
 	};
 
 	uart5_pins_b: uart5_pins@1 {
-		pins = "PE11", "PE12";
+		pins = "PE13", "PE14";
 		function = "gpio_in";
 	};
 
@@ -781,14 +817,15 @@
 		bias-pull-down;
 	};
 
+	/* Avaota-A1 v1.7 4x WS2812B RGB LEDs (LED2..LED5) on PH19 */
 	ledc_pins_a: ledc@0 {
-		pins = "PG0";
+		pins = "PH19";
 		function = "ledc";
 		drive-strength = <10>;
 	};
 
 	ledc_pins_b: ledc@1 {
-		pins = "PG0";
+		pins = "PH19";
 		function = "gpio_in";
 	};
 
@@ -849,28 +886,28 @@
 	};
 
 	twi3_pins_default: twi3@0 {
-		pins = "PE3", "PE4";
-		//pins = "PK10", "PK11";
+		pins = "PK10", "PK11";
+		//pins = "PE3", "PE4";
 		function = "twi3";
 		drive-strength = <20>;
 		bias-pull-up;
 	};
 
 	twi3_pins_sleep: twi3@1 {
-		pins = "PE3", "PE4";
-		//pins = "PK10", "PK11";
+		pins = "PK10", "PK11";
+		//pins = "PE3", "PE4";
 		function = "gpio_in";
 	};
 
 	twi4_pins_default: twi4@0 {
-		pins = "PE13", "PE14";
+		pins = "PB13", "PB14";
 		function = "twi4";
 		drive-strength = <10>;
 		bias-pull-up;
 	};
 
 	twi4_pins_sleep: twi4@1 {
-		pins = "PE13", "PE14";
+		pins = "PB13", "PB14";
 		function = "gpio_in";
 	};
 
@@ -1135,7 +1172,8 @@
 		aux_angle = <0>;
 		aux_lr = <0>;
 		reverse_int_pin = <&pio PI 15 GPIO_ACTIVE_HIGH>;
-		status = "okay";
+		/* Disabled on Avaota-A1: PI15 is onboard CAN-TX0 (U11 TJA1051T) */
+		status = "disabled";
 	};
 
 	gpio_leds {
@@ -1145,7 +1183,8 @@
 		gpio-pins = <&pio PG 10 GPIO_ACTIVE_LOW>, <&pio PC 7 GPIO_ACTIVE_LOW>;
 		pin-names = "normal_led", "standby_led";
 		init-status = <GPIO_ACTIVE_HIGH>, <GPIO_ACTIVE_LOW>;
-		status = "okay";
+		/* Disabled on Avaota-A1: PG10 is BT-WAKE-AP (U9 AW869C/AIC8800D) */
+		status = "disabled";
 	};
 
 	dsp0_rproc: dsp0_rproc@0 {
@@ -1282,18 +1321,20 @@
 	status = "okay";
 };
 
+/* Avaota-A1 v1.7 38kHz IR receiver CGQ1 (IRM-H638T/TR2) on PI8 */
 &irrx {
 	pinctrl-names = "default", "sleep";
 	pinctrl-0 = <&irrx_pins_default>;
 	pinctrl-1 = <&irrx_pins_sleep>;
-	status = "disabled";
+	status = "okay";
 };
 
 &s_irrx {
 	pinctrl-names = "default", "sleep";
 	pinctrl-0 = <&s_irrx_pins_default>;
 	pinctrl-1 = <&s_irrx_pins_sleep>;
-	status = "okay";
+	/* PL11 is the onboard TFT clock, not the IR input. */
+	status = "disabled";
 };
 
 &irtx {
@@ -1373,13 +1414,14 @@
 	status = "okay";
 };
 
+/* Avaota-A1 v1.7 4x WS2812B-2020 RGB LEDs (LED2..LED5) on PH19 */
 &ledc  {
 	pinctrl-names = "default", "sleep";
 	pinctrl-0 = <&ledc_pins_a>;
 	pinctrl-1 = <&ledc_pins_b>;
-	led_count = <34>;
+	led_count = <4>;
 	output_mode = "GRB";
-	reset_ns = <84>;
+	reset_ns = <300000>; /* WS2812B-2020 requires >=280us reset latch pulse */
 	t1h_ns = <800>;
 	t1l_ns = <320>;
 	t0h_ns = <300>;
@@ -1387,7 +1429,7 @@
 	wait_time0_ns = <84>;
 	wait_time1_ns = <84>;
 	wait_data_time_ns = <600000>;
-	status = "disabled";
+	status = "okay";
 };
 
 &twi0 {
@@ -1398,7 +1440,7 @@
 	/* For stability and backwards compatibility, we recommend setting ‘twi_drv_used’ to 1 */
 	twi_drv_used = <1>;
 	twi-supply = <&reg_dcdc4>;
-	status = "okay";
+	status = "disabled";
 
 	eeprom@50 {
 		compatible = "atmel,24c16";
@@ -1529,7 +1571,7 @@
 	pinctrl-names = "default", "sleep";
 	/* For stability and backwards compatibility, we recommend setting ‘twi_drv_used’ to 1 */
 	twi_drv_used = <1>;
-	twi-supply = <&reg_dcdc4>;
+	twi-supply = <&reg_bldo3>;
 	status = "okay";
 };
 
@@ -1541,9 +1583,29 @@
 	/* For stability and backwards compatibility, we recommend setting ‘twi_drv_used’ to 1 */
 	twi_drv_used = <1>;
 	twi-supply = <&reg_dcdc4>;
-	status = "disabled";
+	status = "okay";
+
+	/* D320FPC2403 module: native Goodix driver, as on the T153 reference. */
+	goodix_touch: touchscreen@14 {
+		compatible = "goodix,gt911";
+		reg = <0x14>;
+		interrupt-parent = <&pio>;
+		interrupts = <PB 12 IRQ_TYPE_EDGE_FALLING>;
+		/* Native goodix.c drives logical 0/1 as physical low/high
+		 * during reset and address selection. Apply pull-ups through
+		 * GPIO flags so pinctrl does not claim these GPIOs a second time.
+		 */
+		irq-gpios = <&pio PB 12 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
+		reset-gpios = <&pio PB 11 (GPIO_ACTIVE_HIGH | GPIO_PULL_UP)>;
+		AVDD28-supply = <&reg_dcdc4>;
+		VDDIO-supply = <&reg_dcdc4>;
+		touchscreen-size-x = <1024>;
+		touchscreen-size-y = <768>;
+		status = "okay";
+	};
 };
 
+/* Disabled on Avaota-A1: PI8 is onboard IR receiver CGQ1 (no secondary GT9xx touch) */
 &twi5 {
 	clock-frequency = <400000>;
 	pinctrl-0 = <&twi5_pins_default>;
@@ -1552,7 +1614,7 @@
 	/* For stability and backwards compatibility, we recommend setting ‘twi_drv_used’ to 1 */
 	twi_drv_used = <1>;
 	twi-supply = <&reg_dcdc4>;
-	status = "okay";
+	status = "disabled";
 
 	gt9xx_secondary {
 		compatible = "goodix,gt9xx_secondary";
@@ -1767,10 +1829,12 @@
 	};
 	
 	sensor_detect: sensor_detect@2108200 {
-		hotplug_gpios = <&pio PE 15 GPIO_ACTIVE_HIGH>;
+		lontium,refclk-frequency = <24000000>;
+		hotplug_gpios = <&pio PK 21 GPIO_ACTIVE_HIGH>;
 		//power_gpios = <&pio PJ 22 GPIO_ACTIVE_LOW>;
 		//power1_gpios = <&pio PD 17 GPIO_ACTIVE_LOW>;
-		reset_gpios = <&pio PE 14 GPIO_ACTIVE_LOW>;
+		/* FPC2 carries GPIO5 on PK21 and RSTN on PK22. */
+		reset_gpios = <&pio PK 22 GPIO_ACTIVE_LOW>;
 	};
 
 	sensor0:sensor@5812000 {
@@ -1871,7 +1935,7 @@
 		sensor1_dvdd-supply = <>;
 		sensor1_dvdd_vol = <>;
 		sensor1_power_en = <>;
-		sensor1_reset = <&pio PK 10 GPIO_ACTIVE_LOW>;
+		//sensor1_reset = <&pio PK 10 GPIO_ACTIVE_LOW>;
 		sensor1_pwdn = <>;
 		status = "disabled";
 	};
@@ -2497,6 +2561,8 @@
 				regulator-min-microvolt = <500000>;
 				regulator-max-microvolt = <3500000>;
 				regulator-enable-ramp-delay = <1000>;
+				regulator-boot-on;
+				regulator-always-on;
 			};
 			reg_bldo4: bldo4 {
 				regulator-name = "axp2202-bldo4";
@@ -2660,6 +2726,7 @@
 			  };
 };
 
+/* 40-Pin H1 Pin 28/29 STWI1 (PM2/PM3, 3.3V ALDO3) */
 &twi7 {
 	clock-frequency = <400000>;
 	pinctrl-0 = <&s_twi1_pins_default>;
@@ -2683,7 +2750,7 @@
 		ch2-dig-vol             = <160>;
 		ch1-pga-gain            = <26>;
 		ch2-pga-gain            = <26>;
-		status                  = "okay";
+		status                  = "disabled";
 	};
 };
 
@@ -2835,11 +2902,12 @@
 	status         = "okay";
 };
 
+/* Avaota-A1 v1.7 U9 (AW869C / AIC8800D): Pin 6 AP-WAKE-BT = PG11, Pin 7 BT-WAKE-AP = PG10 */
 &btlpm {
 	compatible  = "allwinner,sunxi-btlpm";
 	uart_index  = <0x1>;
-	bt_wake     = <&r_pio PM 3 GPIO_ACTIVE_HIGH>;
-	bt_hostwake = <&r_pio PM 4 GPIO_ACTIVE_HIGH>;
+	bt_wake     = <&pio PG 11 GPIO_ACTIVE_HIGH>;
+	bt_hostwake = <&pio PG 10 GPIO_ACTIVE_HIGH>;
 	wakeup-source;
 	status      = "okay";
 };
@@ -2854,14 +2922,10 @@
  */
 &usbc0 {
 	device_type = "usbc0";
-	usb_port_type = <0x2>;
-	usb_detect_type = <0x1>;
+	/* KVM device port. PL10 is TFT CS; this Type-C has no GPIO ID. */
+	usb_port_type = <0x0>;
+	usb_detect_type = <0x0>;
 	usb_detect_mode = <0x0>;
-	usb_id_gpio = <&r_pio PL 10 GPIO_ACTIVE_HIGH>;
-	enable-active-high;
-	usb_det_vbus_gpio = <&r_pio PM 5 GPIO_ACTIVE_HIGH>;
-	enable-active-high;
-	detvbus_io-supply = <&reg_bldo1>;
 	usb_regulator_io = "nocare";
 	usb_wakeup_suspend = <0>;
 	usb_luns = <3>;
@@ -3447,10 +3511,8 @@ chn_cfg_mode     : Hardware DE channel allocation config. 0:single display with 
 	cpvin-supply	= <&reg_bldo3>;
 	cpvin-vol	= <1800000>;
 
-	pa-pin-max	= <1>;
-	pa-pin-0	= <&r_pio PL 7 GPIO_ACTIVE_HIGH>;
-	pa-pin-level-0	= <1>;
-	pa-pin-msleep-0	= <0>;
+	/* Avaota-A1 v1.7 uses 3.5mm headset jack CN2 (HPOUTL/R + MICIN3 + HP-DET), no external speaker PA */
+	pa-pin-max	= <0>;
 
 	jack-det-level		= <0>;
 	jack-det-threshold	= <8>;
@@ -3559,7 +3621,8 @@ chn_cfg_mode     : Hardware DE channel allocation config. 0:single display with 
 	soundcard-mach,slot-num		= <2>;
 	soundcard-mach,slot-width	= <32>;
 	soundcard-mach,capture-only;
-	status		= "okay";
+	/* This board has no AC107 codec on the TFT pins. */
+	status		= "disabled";
 	i2s0_cpu: soundcard-mach,cpu {
 		sound-dai = <&i2s0_plat>;
 		/* note: pll freq = 24.576M or 22.5792M * pll-fs */
@@ -3891,4 +3954,54 @@ chn_cfg_mode     : Hardware DE channel allocation config. 0:single display with 
 			hysteresis = <0>;
 		};
 	};
+};
+
+/* d320fpc2403 1024x768 MIPI-DSI panel */
+#include "d320fpc2403.dtsi"
+
+
+/* The older Tina SPI host matches sun55i-spi, not sunxi-spi-v1.3. */
+&r_spi0 {
+	compatible = "allwinner,sun55i-spi";
+	pinctrl-0 = <&s_spi0_pins_default>;
+	pinctrl-1 = <&s_spi0_pins_sleep>;
+	pinctrl-names = "default", "sleep";
+	clock-frequency = <20000000>;
+	spi3_cs_number = <1>;
+	spi_slave_mode = <0>;
+	spi-supply = <&reg_dcdc4>;
+	status = "okay";
+
+	tft_status: display@0 {
+		compatible = "avaota,a1-tft114";
+		reg = <0>;
+		spi-max-frequency = <20000000>;
+		buswidth = <8>;
+		rotate = <0>;
+		fps = <10>;
+		reset-gpios = <&r_pio PL 9 GPIO_ACTIVE_HIGH>;
+		dc-gpios = <&r_pio PL 13 GPIO_ACTIVE_HIGH>;
+		led-gpios = <&r_pio PL 8 GPIO_ACTIVE_HIGH>;
+		avaota,x-offset = <40>;
+		avaota,y-offset = <52>;
+		status = "okay";
+	};
+};
+
+/* FPC2 routes LT6911C I2C (PK10/PK11), GPIO5 hotplug (PK21), and RSTN (PK22)
+ * through Port K, whose pads sit inside the A523_PCK_VI power domain.
+ * Keep pd1_vi always on so idle runtime-suspend never clamps PK low.
+ */
+&pd1 {
+	pd1_vi@A523_PCK_VI {
+		ppu-always-on;
+	};
+};
+
+/* Keep verified 24 MHz D320FPC2403 timing from d320fpc2403.dtsi;
+ * lower backlight PWM frequency (10 kHz) and default brightness (100/255) for smoother viewing.
+ */
+&d320_backlight {
+	pwms = <&pwm0 1 100000 0>;
+	default-brightness-level = <100>;
 };

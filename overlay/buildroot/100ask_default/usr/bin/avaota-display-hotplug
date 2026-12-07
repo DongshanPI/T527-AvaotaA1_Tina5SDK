@@ -1,0 +1,33 @@
+#!/bin/sh
+#
+# Lightweight DRM connector hotplug monitor for Xorg multi-display on Avaota-A1.
+# Reads sysfs connector status (zero EDID/I2C overhead) and runs avaota-xrandr-setup
+# only when HDMI/DP/DSI connection state changes.
+#
+
+export DISPLAY="${DISPLAY:-:0}"
+export HOME="${HOME:-/root}"
+
+get_state() {
+    local s=""
+    for f in /sys/class/drm/card1-HDMI-A-1/status \
+             /sys/class/drm/card1-DP-1/status \
+             /sys/class/drm/card1-DSI-1/status; do
+        if [ -r "$f" ]; then
+            s="${s}$(cat "$f" 2>/dev/null);"
+        fi
+    done
+    echo "$s"
+}
+
+LAST_STATE="$(get_state)"
+
+while [ -S /tmp/.X11-unix/X0 ]; do
+    sleep 2
+    CUR_STATE="$(get_state)"
+    if [ "$CUR_STATE" != "$LAST_STATE" ]; then
+        LAST_STATE="$CUR_STATE"
+        sleep 0.5
+        /usr/bin/avaota-xrandr-setup auto >/dev/null 2>&1 || true
+    fi
+done

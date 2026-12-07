@@ -1,0 +1,59 @@
+#!/bin/sh
+#
+# Bring up dual Gigabit Ethernet (eth0/eth1) with non-blocking background DHCP,
+# and bring up onboard CAN interface (awlink0, CN3/TJA1051T) at 500 kbps.
+#
+
+CAN_IF="awlink0"
+CAN_BITRATE="500000"
+
+start() {
+	printf "Starting Ethernet (eth0/eth1) and CAN (%s): " "$CAN_IF"
+
+	for iface in eth0 eth1; do
+		if [ -d "/sys/class/net/$iface" ]; then
+			/sbin/ip link set "$iface" up 2>/dev/null || true
+			if [ -x /sbin/udhcpc ]; then
+				/sbin/udhcpc -i "$iface" -b -R -S -t 3 -T 2 \
+					-p "/var/run/udhcpc.${iface}.pid" \
+					-s /usr/share/udhcpc/default.script >/dev/null 2>&1 &
+			fi
+		fi
+	done
+
+	if [ -d "/sys/class/net/$CAN_IF" ]; then
+		/sbin/ip link set "$CAN_IF" down 2>/dev/null || true
+		/sbin/ip link set "$CAN_IF" type can bitrate "$CAN_BITRATE" restart-ms 100 2>/dev/null || true
+		/sbin/ip link set "$CAN_IF" up 2>/dev/null || true
+	fi
+
+	echo "OK"
+}
+
+stop() {
+	printf "Stopping Ethernet DHCP and CAN (%s): " "$CAN_IF"
+	for iface in eth0 eth1; do
+		pf="/var/run/udhcpc.${iface}.pid"
+		if [ -f "$pf" ]; then
+			kill "$(cat "$pf")" 2>/dev/null || true
+			rm -f "$pf"
+		fi
+		[ -d "/sys/class/net/$iface" ] && /sbin/ip link set "$iface" down 2>/dev/null || true
+	done
+	[ -d "/sys/class/net/$CAN_IF" ] && /sbin/ip link set "$CAN_IF" down 2>/dev/null || true
+	echo "OK"
+}
+
+restart() {
+	stop
+	sleep 1
+	start
+}
+
+case "$1" in
+	start) start ;;
+	stop) stop ;;
+	restart|reload) restart ;;
+	*) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac
+exit 0

@@ -1,0 +1,121 @@
+#!/bin/sh
+#
+# Avaota-A1 (T527) multi-display layout, primary-head toolbar, and MIPI touch mapper.
+# T527 Display Engine has 2 hardware CRTCs (DE-0, DE-1), so up to 2 outputs are enabled
+# simultaneously with isolated hardware video PLLs:
+#   MIPI DSI (DSI-1) -> PLL_VIDEO0_4X
+#   DP       (DP-1)  -> PLL_VIDEO1_4X
+#   HDMI     (HDMI-1)-> PLL_VIDEO2_4X
+#
+
+export DISPLAY="${DISPLAY:-:0}"
+export HOME="${HOME:-/root}"
+
+MODE="${1:-auto}"
+
+# Query XRandR once to detect connected outputs and trigger EDID refresh
+XR_OUT="$(xrandr --query 2>/dev/null)" || exit 1
+
+is_connected() {
+    echo "$XR_OUT" | grep -q "^$1 connected"
+}
+
+HDMI_CONN=0; is_connected "HDMI-1" && HDMI_CONN=1
+DP_CONN=0;   is_connected "DP-1"   && DP_CONN=1
+DSI_CONN=0;  is_connected "DSI-1"  && DSI_CONN=1
+
+# Step 1: Turn off disconnected outputs first to release their CRTCs
+OFF_ARGS=""
+[ "$HDMI_CONN" = 0 ] && echo "$XR_OUT" | grep -q "^HDMI-1 " && OFF_ARGS="$OFF_ARGS --output HDMI-1 --off"
+[ "$DP_CONN"   = 0 ] && echo "$XR_OUT" | grep -q "^DP-1 "   && OFF_ARGS="$OFF_ARGS --output DP-1 --off"
+[ "$DSI_CONN"  = 0 ] && echo "$XR_OUT" | grep -q "^DSI-1 "  && OFF_ARGS="$OFF_ARGS --output DSI-1 --off"
+[ -n "$OFF_ARGS" ] && xrandr $OFF_ARGS 2>/dev/null || true
+
+PRIMARY=""
+SECONDARY=""
+DISABLE_3RD=""
+
+case "$MODE" in
+    dsi-primary)
+        if [ "$DSI_CONN" = 1 ]; then
+            PRIMARY="DSI-1"
+            if [ "$HDMI_CONN" = 1 ]; then
+                SECONDARY="HDMI-1"
+                [ "$DP_CONN" = 1 ] && DISABLE_3RD="DP-1"
+            elif [ "$DP_CONN" = 1 ]; then
+                SECONDARY="DP-1"
+            fi
+        else
+            MODE="auto"
+        fi
+        ;;
+    mirror)
+        # Mirror external display with MIPI at 1024x768 when both are connected
+        if [ "$HDMI_CONN" = 1 ] && [ "$DSI_CONN" = 1 ]; then
+            [ "$DP_CONN" = 1 ] && xrandr --output DP-1 --off 2>/dev/null || true
+            xrandr --output HDMI-1 --mode 1024x768 --primary --pos 0x0 \
+                   --output DSI-1 --auto --same-as HDMI-1 2>/dev/null || \
+            xrandr --output HDMI-1 --auto --primary --pos 0x0 \
+                   --output DSI-1 --auto --same-as HDMI-1 2>/dev/null || true
+            PRIMARY="HDMI-1"
+            SECONDARY="DSI-1"
+        elif [ "$DP_CONN" = 1 ] && [ "$DSI_CONN" = 1 ]; then
+            xrandr --output DP-1 --mode 1024x768 --primary --pos 0x0 \
+                   --output DSI-1 --auto --same-as DP-1 2>/dev/null || \
+            xrandr --output DP-1 --auto --primary --pos 0x0 \
+                   --output DSI-1 --auto --same-as DP-1 2>/dev/null || true
+            PRIMARY="DP-1"
+            SECONDARY="DSI-1"
+        else
+            MODE="auto"
+        fi
+        ;;
+esac
+
+if [ "$MODE" = "auto" ]; then
+    # Priority for primary (bottom toolbar & VSync master): HDMI-1 > DP-1 > DSI-1
+    if [ "$HDMI_CONN" = 1 ]; then
+        PRIMARY="HDMI-1"
+        if [ "$DP_CONN" = 1 ]; then
+            SECONDARY="DP-1"
+            [ "$DSI_CONN" = 1 ] && DISABLE_3RD="DSI-1"
+        elif [ "$DSI_CONN" = 1 ]; then
+            SECONDARY="DSI-1"
+        fi
+    elif [ "$DP_CONN" = 1 ]; then
+        PRIMARY="DP-1"
+        [ "$DSI_CONN" = 1 ] && SECONDARY="DSI-1"
+    elif [ "$DSI_CONN" = 1 ]; then
+        PRIMARY="DSI-1"
+    fi
+fi
+
+if [ "$MODE" != "mirror" ]; then
+    [ -n "$DISABLE_3RD" ] && xrandr --output "$DISABLE_3RD" --off 2>/dev/null || true
+    if [ -n "$PRIMARY" ] && [ -n "$SECONDARY" ]; then
+        xrandr --output "$PRIMARY" --auto --primary --pos 0x0 \
+               --output "$SECONDARY" --auto --right-of "$PRIMARY" 2>/dev/null || true
+    elif [ -n "$PRIMARY" ]; then
+        xrandr --output "$PRIMARY" --auto --primary --pos 0x0 2>/dev/null || true
+    fi
+fi
+
+# Step 2: Bind MIPI capacitive touchscreen coordinates strictly to DSI-1 when active
+if [ "$PRIMARY" = "DSI-1" ] || [ "$SECONDARY" = "DSI-1" ]; then
+    if command -v xinput >/dev/null 2>&1; then
+        TOUCH_ID="$(xinput list --id-only 'Goodix Capacitive TouchScreen' 2>/dev/null | head -n 1)"
+        if [ -z "$TOUCH_ID" ]; then
+            TOUCH_ID="$(xinput list 2>/dev/null | awk -F'id=' '/Goodix|gt9xx|TouchScreen/ { split($2, a, /[ \t]/); print a[1]; exit }')"
+        fi
+        [ -n "$TOUCH_ID" ] && xinput map-to-output "$TOUCH_ID" DSI-1 2>/dev/null || true
+    fi
+fi
+
+# Step 3: Refresh dark gradient background (reduces 28.5Hz IPS LCD inversion flicker)
+if command -v fbsetroot >/dev/null 2>&1; then
+    fbsetroot -gradient vertical -from '#1b2838' -to '#0f1720' 2>/dev/null || true
+fi
+
+# Step 4: Ask Fluxbox to reconfigure toolbar onto the active primary monitor
+killall -USR2 fluxbox 2>/dev/null || true
+exit 0

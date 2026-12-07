@@ -1,0 +1,39 @@
+#!/bin/sh
+#
+# Start Avaota-A1 4x WS2812B soft rainbow breathing chase daemon.
+# Usage: avaota-led-demo [max_brightness(2..120, default 12)] [laps_per_sec(default 0.50)]
+#
+
+PIDFILE=/var/run/avaota-led-demo.pid
+DAEMON=/usr/bin/avaota-led-demo
+
+start() {
+	printf "Starting Avaota RGB LED demo: "
+	if [ -x "$DAEMON" ]; then
+		start-stop-daemon -S -b -m -p "$PIDFILE" -x "$DAEMON" -- 12 0.50
+		echo "OK"
+	else
+		echo "SKIP"
+	fi
+}
+
+stop() {
+	printf "Stopping Avaota RGB LED demo: "
+	start-stop-daemon -K -q -p "$PIDFILE" 2>/dev/null || killall avaota-led-demo 2>/dev/null || true
+	rm -f "$PIDFILE"
+	echo "OK"
+}
+
+restart() {
+	stop
+	sleep 0.3
+	start
+}
+
+case "$1" in
+	start) start ;;
+	stop) stop ;;
+	restart|reload) restart ;;
+	*) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac
+exit 0

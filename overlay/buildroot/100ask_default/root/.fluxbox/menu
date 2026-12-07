@@ -1,0 +1,20 @@
+[begin] (Avaota-A1 T527)
+  [exec] (Terminal) {xterm -fa Monospace -fs 11 -bg '#181c24' -fg '#e6edf3'}
+  [exec] (Clock) {xclock}
+  [exec] (Calculator) {xcalc}
+  [exec] (GLMark2 Benchmark) {xterm -e 'glmark2; echo ""; read -p "Press Enter to close..."'}
+  [separator]
+  [submenu] (Display Layout)
+    [exec] (Auto Multi-Display (HDMI/DP Primary)) {/usr/bin/avaota-xrandr-setup auto}
+    [exec] (MIPI Primary + Extended) {/usr/bin/avaota-xrandr-setup dsi-primary}
+    [exec] (Mirror 1024x768) {/usr/bin/avaota-xrandr-setup mirror}
+  [end]
+  [submenu] (Styles) {Choose a style...}
+    [stylesdir] (/usr/share/fluxbox/styles)
+  [end]
+  [reconfig] (Reload Config)
+  [restart] (Restart Fluxbox)
+  [separator]
+  [exec] (Reboot) {reboot}
+  [exec] (Poweroff) {poweroff}
+[end]

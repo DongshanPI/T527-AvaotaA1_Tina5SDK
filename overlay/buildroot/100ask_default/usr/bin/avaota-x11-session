@@ -1,0 +1,46 @@
+#!/bin/sh
+#
+# Launch Xorg + Fluxbox + auto multi-display & hotplug watcher for Avaota-A1 (T527).
+#
+
+export HOME=/root
+export DISPLAY=:0
+
+XORG_PIDFILE=/var/run/xorg.pid
+FB_PIDFILE=/var/run/fluxbox.pid
+HP_PIDFILE=/var/run/avaota-hotplug.pid
+
+mkdir -p /root/.fluxbox /var/run
+
+# Clean any stale X0 socket
+rm -f /tmp/.X0-lock /tmp/.X11-unix/X0 2>/dev/null || true
+
+Xorg :0 vt01 -s 0 -dpms -noreset -allowMouseOpenFail >/var/log/xorg-startup.log 2>&1 &
+XORG_PID=$!
+echo "$XORG_PID" > "$XORG_PIDFILE"
+
+# Wait up to 10s for X11 socket
+i=0
+while [ $i -lt 50 ]; do
+    [ -S /tmp/.X11-unix/X0 ] && break
+    kill -0 "$XORG_PID" 2>/dev/null || exit 1
+    usleep 200000 2>/dev/null || sleep 1
+    i=$((i + 1))
+done
+
+[ -S /tmp/.X11-unix/X0 ] || exit 1
+
+# Initial multi-display + touch setup before window manager starts
+/usr/bin/avaota-xrandr-setup auto >/dev/null 2>&1 || true
+
+# Start lightweight Fluxbox window manager
+fluxbox >/var/log/fluxbox.log 2>&1 &
+echo $! > "$FB_PIDFILE"
+
+# Apply wallpaper & verify primary toolbar once Fluxbox initializes
+sleep 1
+/usr/bin/avaota-xrandr-setup auto >/dev/null 2>&1 || true
+
+# Start HDMI/DP hotplug monitor
+/usr/bin/avaota-display-hotplug >/dev/null 2>&1 &
+echo $! > "$HP_PIDFILE"

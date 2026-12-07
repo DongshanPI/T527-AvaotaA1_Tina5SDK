@@ -1,0 +1,83 @@
+#!/bin/sh
+#
+# Start WiFi modules and services
+#
+
+KERNEL_VERSION="$(uname -r)"
+WIFI_MODULE_PATH="/lib/modules/${KERNEL_VERSION}"
+
+echo "[WiFi] Starting WiFi initialization..."
+
+# 加载 WiFi 内核模块（按顺序）
+echo "[WiFi] Loading WiFi modules..."
+
+if [ -f "${WIFI_MODULE_PATH}/aic8800_bsp.ko" ]; then
+    echo "[WiFi] Loading aic8800_bsp.ko..."
+    insmod ${WIFI_MODULE_PATH}/aic8800_bsp.ko
+    if [ $? -eq 0 ]; then
+        echo "[WiFi] aic8800_bsp.ko loaded successfully"
+    else
+        echo "[WiFi] Failed to load aic8800_bsp.ko"
+    fi
+else
+    echo "[WiFi] Warning: aic8800_bsp.ko not found"
+fi
+
+if [ -f "${WIFI_MODULE_PATH}/aic8800_fdrv.ko" ]; then
+    echo "[WiFi] Loading aic8800_fdrv.ko..."
+    insmod ${WIFI_MODULE_PATH}/aic8800_fdrv.ko
+    if [ $? -eq 0 ]; then
+        echo "[WiFi] aic8800_fdrv.ko loaded successfully"
+    else
+        echo "[WiFi] Failed to load aic8800_fdrv.ko"
+    fi
+else
+    echo "[WiFi] Warning: aic8800_fdrv.ko not found"
+fi
+
+if [ -f "${WIFI_MODULE_PATH}/aic8800_btlpm.ko" ]; then
+    echo "[WiFi] Loading aic8800_btlpm.ko..."
+    insmod ${WIFI_MODULE_PATH}/aic8800_btlpm.ko
+    if [ $? -eq 0 ]; then
+        echo "[WiFi] aic8800_btlpm.ko loaded successfully"
+    else
+        echo "[WiFi] Failed to load aic8800_btlpm.ko"
+    fi
+else
+    echo "[WiFi] Warning: aic8800_btlpm.ko not found"
+fi
+
+# 等待模块加载完成
+sleep 2
+
+# 启动 WiFi 后台服务
+echo "[WiFi] Starting WiFi daemon..."
+if [ -f "/usr/bin/wifi_daemon" ]; then
+    wifi_daemon &
+    echo "[WiFi] wifi_daemon started"
+else
+    echo "[WiFi] Warning: wifi_daemon not found"
+fi
+
+# 等待 wifi_daemon 启动
+sleep 1
+
+# 配置 WiFi 为 Station 模式
+echo "[WiFi] Setting WiFi to STA mode..."
+if [ -f "/usr/bin/wifi" ]; then
+    wifi -o sta
+    if [ $? -eq 0 ]; then
+        echo "[WiFi] WiFi set to STA mode successfully"
+    else
+        echo "[WiFi] Failed to set WiFi to STA mode"
+    fi
+else
+    echo "[WiFi] Warning: wifi command not found"
+fi
+
+echo "[WiFi] WiFi initialization completed"
+
+# Ensure wlan0 interface is UP by default
+if [ -d /sys/class/net/wlan0 ]; then
+    /sbin/ip link set wlan0 up 2>/dev/null || true
+fi
