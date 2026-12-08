@@ -121,3 +121,5 @@ A	buildroot/buildroot-202205/dl/xlib_libxcvt/libxcvt-0.1.1.tar.xz
 A	buildroot/buildroot-202205/dl/xlib_libxshmfence/libxshmfence-1.3.tar.bz2
 A	buildroot/buildroot-202205/dl/xserver_xorg-server/xorg-server-21.1.2.tar.xz
 A	buildroot/buildroot-202205/dl/xterm/xterm-371.tgz
+M	bsp/drivers/mmc/sunxi-mmc.c
+M	kernel/linux-5.15/drivers/mmc/core/sd.c

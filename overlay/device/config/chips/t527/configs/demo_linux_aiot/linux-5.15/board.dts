@@ -2791,24 +2791,30 @@
 };
 
 &sdc0 {
+	pinctrl-names = "default", "mmc_1v8", "sleep";
+	pinctrl-0 = <&sdc0_pins_a>;
+	pinctrl-1 = <&sdc0_pins_b>;
+	pinctrl-2 = <&sdc0_pins_c>;
+	/delete-property/ pinctrl-3;
 	bus-width = <4>;
 	cd-gpios = <&pio PF 6 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
 	/*non-removable;*/
-	/*broken-cd;*/
+	/* Avaota-A1 v1.7: R63=10k on PF6 needs polled discharge-read; CLDO3 is shared so stay in 3.3V HS */
+	broken-cd;
 	/*cd-inverted*/
 	/*data3-detect;*/
 	/*card-pwr-gpios = <&pio PH 14 1 1 2 0xffffffff>;*/
-	cd-used-24M;
-	cd-set-debounce = <0x1>;
+	/*cd-used-24M;*/
+	/*cd-set-debounce = <0x1>;*/
 	cap-sd-highspeed;
-	sd-uhs-sdr50;
-	sd-uhs-ddr50;
-	sd-uhs-sdr104;
+	/*sd-uhs-sdr50;*/
+	/*sd-uhs-ddr50;*/
+	/*sd-uhs-sdr104;*/
 	no-sdio;
 	no-mmc;
 	sunxi-power-save-mode;
-	/*sunxi-dis-signal-vol-sw;*/
-	max-frequency = <150000000>;
+	sunxi-dis-signal-vol-sw;
+	max-frequency = <50000000>;
 	ctl-spec-caps = <0x408>;
 	sunxi-dly-208M  = <0xff 1 0xff 0xff 0xff 0xff>;
 	vmmc-supply = <&reg_cldo3>;

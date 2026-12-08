@@ -2,8 +2,8 @@
   "board": "T527-AvaotaA1 (v1.7)",
   "base_sdk": "T527_Tina5.0_AIOT_V1.0",
   "target_config": "t527 / demo_linux_aiot / buildroot (linux-5.15)",
-  "overlay_files": 122,
+  "overlay_files": 124,
   "dl_tarballs": 70,
-  "total_bytes": 34677753,
+  "total_bytes": 34845263,
   "delete_entries": 0
 }
